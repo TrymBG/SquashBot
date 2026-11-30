@@ -1,8 +1,10 @@
-# systemd service: keeps the bot + website running, starts it on boot, restarts it if it crashes.
+# systemd service: keeps the website running, starts it on boot, restarts it if it crashes.
+# Production runs the website only (decided 2026-11-30): dist/api.js, no Discord token on the server.
+# To run the Discord bot too: use dist/index.js below and add DISCORD_TOKEN, CLIENT_ID and GUILD_ID to the server's .env.
 # Install: sudo cp deploy/squash.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now squash
 # Logs:    journalctl -u squash -f
 [Unit]
-Description=Squash Ladder (Discord bot + website)
+Description=Squash Ladder (website)
 After=network-online.target
 Wants=network-online.target
 
@@ -11,7 +13,7 @@ User=squash
 WorkingDirectory=/home/squash/SquashBot
 Environment=NODE_ENV=production
 # node directly (not `npm start`), so stop/restart signals reach the app without a wrapper process in between.
-ExecStart=/usr/bin/node --env-file=.env dist/index.js
+ExecStart=/usr/bin/node --env-file=.env dist/api.js
 Restart=always
 RestartSec=5
 

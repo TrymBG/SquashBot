@@ -1,43 +1,74 @@
 # Server setup (Hetzner VPS)
 
-One-time setup of the production server: the bot + website run as one Node process behind Caddy (HTTPS),
-started by systemd, with a nightly database backup. About an hour the first time.
+One-time setup of the production server: the website runs as one Node process behind Caddy (HTTPS), started by
+systemd, with a nightly database backup. About an hour the first time. Done for real on 2026-11-30 (Hetzner CPX02,
+Helsinki, Ubuntu 24.04); this guide is what actually worked.
 
 Commands marked **laptop** run in WSL on your machine, **root** and **squash** run on the server.
 If a step fails, copy the output and ask.
 
 ```
-internet ──443──> Caddy (HTTPS, certificates) ──> 127.0.0.1:3000 Node: bot + API + website ──> /home/squash/data/squash.db
+internet ──443──> Caddy (HTTPS, certificates) ──> 127.0.0.1:3000 Node: API + website ──> /home/squash/data/squash.db
 ```
 
+**Before you start, two habits that save a lot of confusion:**
+- **Check the prompt before pasting.** `trym@MSI:~/squash-bot$` is the laptop; `root@ubuntu-…#` and `squash@ubuntu-…$`
+  are the server. Running a laptop command on the server (or the other way round) is the most common mistake.
+- **Paste one command at a time** and wait for it to finish. If one command waits for input (like `ssh`), the lines
+  pasted after it get swallowed.
+
 ## 1. SSH key (laptop)
-You log in to the server with a key instead of a password.
+You log in to the server with a key instead of a password. The `.pub` line is the public half (safe to share);
+`~/.ssh/id_ed25519` without `.pub` is the private half (never share it).
 ```bash
 ls ~/.ssh/id_ed25519.pub || ssh-keygen -t ed25519 -C "trym@squash"   # make one if you don't have one (Enter for defaults)
 cat ~/.ssh/id_ed25519.pub                                            # copy this line
 ```
 
-## 2. Create the server (Hetzner Cloud Console, in the browser)
-- Create a project, then **Add Server**.
-- Location: **Helsinki** or **Falkenstein** (close to Norway). Image: **Ubuntu 24.04**.
-- Type: the smallest/cheapest shared vCPU type is plenty (Arm or x86 both work).
-- Networking: keep **IPv4** on (the free sslip.io address and Let's Encrypt need it).
-- SSH keys: paste the line from step 1. Name: `squash`.
-- Enable **Backups** (Hetzner keeps daily copies of the whole server, off this machine; about 20% extra). The app's own
-  nightly backups are on the same disk, so without this a broken server loses everything.
-- In the Console, accept Hetzner's **data processing agreement** (DPA, under the project/account settings). Your users'
-  data lives on their server, so GDPR wants this agreement in place.
-- Create, then note the server's **IPv4 address** (below: `SERVER_IP`).
+## 2. Create the server (Hetzner, in the browser)
+Type `hetzner.com` yourself (not via an ad). Sign up as a private person (leave "VAT ID" empty); new accounts are
+verified (ID or payment method) on `accounts.hetzner.com`.
+
+**Data processing agreement (DPA)**, in the account settings: GDPR wants it, because your users' data lives on
+Hetzner's machines. You are the "controller", Hetzner the "processor". Fill in:
+- Type of data: Personal master data (names, matches), Communication data (emails), Log data (error log).
+- People affected: Clients/customers (the site's users). Organisation: empty for a private person.
+
+**Cloud Console** (`console.hetzner.cloud`, a website, nothing to download): new project, then **Add Server**:
+
+| Field | Choose |
+|---|---|
+| Location | Helsinki or Falkenstein |
+| Image | Ubuntu 24.04 (if 26.04 is offered too, still 24.04: supported until 2029, and this guide is tested on it) |
+| Type | The cheapest shared vCPU. 1 GB RAM is enough with the swap file from step 3 (2026: CPX02, about €6/month) |
+| Networking | Public IPv4 **on** (sslip.io and Let's Encrypt need it), IPv6 on too |
+| SSH key | Paste the line from step 1, name `squash`, and make sure it's **ticked** |
+| Backups | **Tick it** (about 20% extra): Hetzner's daily copies are the only backup off this machine |
+| Volumes, firewalls, cloud config | Skip (the firewall is `ufw` in step 3) |
+
+When it's running, the **Public IP** (IPv4, four numbers with dots) is `SERVER_IP` below.
 
 ## 3. First login and basic security (root)
+**laptop:** `ssh root@SERVER_IP`, then answer `yes` to the fingerprint question (asked once; your laptop then
+remembers the server). The prompt becomes `root@ubuntu-…#`.
 ```bash
-ssh root@SERVER_IP
-apt update && apt upgrade -y                       # latest security fixes
+apt update && apt upgrade -y                       # latest security fixes (purple "restart services" screen: Enter)
+fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile   # 2 GB swap: a 1 GB server
+echo '/swapfile none swap sw 0 0' >> /etc/fstab    # needs it for npm ci + build during a deploy; keep it after reboots
 adduser --disabled-password --gecos "" squash      # the user the app runs as (not root)
 ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw --force enable   # firewall: only SSH and web
-sshd -T | grep -i passwordauthentication           # should say "no" (key login only)
-systemctl is-enabled unattended-upgrades           # should say "enabled" (automatic security updates)
 ```
+**Key login only.** Hetzner's image left password login switched on, so switch it off explicitly. A file in
+`sshd_config.d/` starting with `00-` is read first, and for SSH the first value read wins:
+```bash
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/00-keys-only.conf
+sshd -t && systemctl reload ssh                    # sshd -t checks the config first, so a typo can't lock you out
+sshd -T | grep -iE 'passwordauthentication|kbdinteractiveauthentication'   # both should say "no"
+free -h | grep Swap                                # 2.0Gi
+systemctl is-enabled unattended-upgrades           # "enabled" (automatic security updates)
+```
+Before closing this session, check in a **second** terminal that `ssh root@SERVER_IP` still gets you in.
+Ignore "New release 26.04 available": don't run `do-release-upgrade` during setup.
 
 ## 4. Install Node 24, git and Caddy (root)
 ```bash
@@ -49,22 +80,20 @@ apt install -y debian-keyring debian-archive-keyring apt-transport-https curl
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /etc/apt/sources.list.d/caddy-stable.list
 apt update && apt install -y caddy
+caddy version
 ```
 If the NodeSource or Caddy commands have changed, use the current ones from
 https://github.com/nodesource/distributions and https://caddyserver.com/docs/install.
 
 ## 5. Get the code and configure it (squash)
 ```bash
-su - squash
-git clone https://github.com/TrymBG/SquashBot.git
+su - squash                                        # as root no password is asked; prompt becomes squash@…$
+git clone https://github.com/TrymBG/SquashBot.git  # first! nano can't save into a folder that doesn't exist
 mkdir -p ~/data/backups
 nano ~/SquashBot/.env
 ```
-Put this in `.env` (copy the Discord values from your laptop's `.env`):
+In nano, paste with **Ctrl+Shift+V** (or right-click), save with **Ctrl+O**, **Enter**, exit with **Ctrl+X**:
 ```
-DISCORD_TOKEN=...
-CLIENT_ID=...
-GUILD_ID=...
 INVITE_CODE=pick-a-code-for-friends
 SITE_URL=https://SERVER-IP-WITH-DASHES.sslip.io
 NODE_ENV=production
@@ -72,27 +101,38 @@ WEB_DIST_PATH=web/dist
 DATABASE_PATH=/home/squash/data/squash.db
 BACKUP_DIR=/home/squash/data/backups
 ```
+No Discord values: production runs the website only (see "Running the Discord bot too" at the end).
+Pick an invite code nobody can guess, with no spaces or quotes (it's compared exactly, case-sensitive).
 ```bash
-chmod 600 ~/SquashBot/.env                         # only the squash user can read the secrets
+chmod 600 ~/SquashBot/.env                         # only the squash user can read it
+ls -la ~/SquashBot/.env                            # -rw------- squash squash, size not 0
+cut -d= -f1 ~/SquashBot/.env                       # shows only the names, never the values: safe to paste when asking
+history -c && history -w                           # in case a secret was typed at the prompt instead of in nano
 exit                                               # back to root
 ```
 
-## 6. Move the real database (laptop)
-**Stop the bot on your laptop first** (Ctrl+C on `npm run dev`), so no new matches arrive after the copy.
-Two bots with the same token also fight each other, so from now on only the server runs it.
+## 6. Database: start fresh, or move an existing one (laptop)
+**Fresh start (what we did):** do nothing. The app creates an empty `squash.db` on its first start, and everyone signs
+up on the website.
+
+**Moving an existing database** (e.g. matches recorded with the Discord bot): stop the bot on the laptop first, then
 ```bash
 cd ~/squash-bot
-npm run build && npm run backup                    # a safe snapshot of squash.db (includes the -wal contents)
+npm run build && npm run backup                    # a consistent snapshot of the database in DATABASE_PATH (laptop .env)
 ls backups/                                        # note the newest file name
 scp backups/squash-<newest>.db root@SERVER_IP:/home/squash/data/squash.db
 ssh root@SERVER_IP chown squash:squash /home/squash/data/squash.db
 ```
+Check what you're moving first: if the laptop's `.env` has `DATABASE_PATH=seed.db`, the backup is the fake seed data.
+Discord players can't log in on the website (no "claim your player" yet), so a bot database mostly helps if you
+keep running the bot.
 
 ## 7. Install the service, the backup timer and the restart permission (root)
 ```bash
 cp /home/squash/SquashBot/deploy/squash.service /home/squash/SquashBot/deploy/squash-backup.service /home/squash/SquashBot/deploy/squash-backup.timer /etc/systemd/system/
+grep -E 'Description|ExecStart' /etc/systemd/system/squash.service   # Squash Ladder (website), dist/api.js
 echo 'squash ALL=(root) NOPASSWD: /usr/bin/systemctl restart squash' > /etc/sudoers.d/squash   # lets deploy.sh restart the app, nothing else
-chmod 440 /etc/sudoers.d/squash && visudo -c        # should say "parsed OK"
+chmod 440 /etc/sudoers.d/squash && visudo -c        # every file "parsed OK"
 systemctl daemon-reload
 systemctl enable squash squash-backup.timer
 ```
@@ -100,29 +140,38 @@ systemctl enable squash squash-backup.timer
 ## 8. First deploy (squash)
 ```bash
 su - squash
-~/SquashBot/deploy/deploy.sh                       # pull, install, test, build, backup, restart, health check
+~/SquashBot/deploy/deploy.sh                       # pull, install, test, build, backup, restart, health check (3–6 min)
 exit
 ```
 It should end with `==> Deployed: ...`. If not: `journalctl -u squash -n 50`.
+("Permission denied"? The file lost its executable flag in git: run `bash ~/SquashBot/deploy/deploy.sh` instead.)
 
 ## 9. HTTPS with Caddy (root)
 ```bash
 cp /home/squash/SquashBot/deploy/Caddyfile /etc/caddy/Caddyfile
-nano /etc/caddy/Caddyfile                          # replace squash.example.com with SERVER-IP-WITH-DASHES.sslip.io
+sed -i 's/squash.example.com/SERVER-IP-WITH-DASHES.sslip.io/' /etc/caddy/Caddyfile   # e.g. 5-222-47-171.sslip.io
+grep sslip /etc/caddy/Caddyfile
 systemctl reload caddy
-journalctl -u caddy -n 30                          # look for "certificate obtained successfully"
+sleep 10; journalctl -u caddy -n 30 --no-pager | grep -iE "certificate obtained|error"   # "certificate obtained successfully"
 systemctl start squash-backup.timer
+systemctl list-timers squash-backup --no-pager     # next run at 04:00
 ```
-`65-21-1-2.sslip.io` is a free name that points at `65.21.1.2`, so Caddy can get a real certificate before you
-buy a domain. If Let's Encrypt refuses it, use a free DuckDNS name instead.
+Lines saying `"level":"info"` with `no account for configured email` are normal on the first run (Caddy creates its
+Let's Encrypt account).
 
 ## 10. Check
-- Open `https://SERVER-IP-WITH-DASHES.sslip.io`: leaderboard with your real players.
-- Log in or sign up (`/signup?code=<INVITE_CODE>`), register a result.
-- In Discord, `/ping` answers (now from the server).
-- `systemctl list-timers squash-backup` shows the next backup.
-- Uptime alert: make a free account at uptimerobot.com, add an HTTP(S) monitor for
-  `https://SERVER-IP-WITH-DASHES.sslip.io/api/health` every 5 minutes, alert by email. It only knows the URL, no user data.
+- **laptop:** `curl https://SERVER-IP-WITH-DASHES.sslip.io/api/health` → `{"ok":true}`, and
+  `curl -m 5 http://SERVER_IP:3000/api/health` fails (the firewall keeps port 3000 private).
+- Open the site, sign up with `https://…/signup?code=<INVITE_CODE>` (the link fills in the code), register a result.
+- After you have a domain: uptime alert at uptimerobot.com, an HTTP(S) monitor for `https://<domain>/api/health`
+  every 5 minutes, alert by email. It only knows the URL, no user data.
+
+### Known problem: sslip.io is blocked by Telenor's Nettvern (and other filters)
+Free wildcard names like sslip.io are misused for phishing, so DNS filters block the whole domain: Telenor's Nettvern
+answers with its own warning server instead of your IP (`getent hosts <name>` shows `nettvern-info.telenor.net`).
+This hits anyone whose network runs on Telenor, including some mobile brands, whatever the bill says. Until you have a
+domain, per device: the free **1.1.1.1** app by Cloudflare (phones), Firefox's DNS over HTTPS, or a hosts file line
+`SERVER_IP SERVER-IP-WITH-DASHES.sslip.io`. **The real fix is your own domain** (see below).
 
 ## Later: deploying a new version
 Merge the PR on GitHub, then:
@@ -151,10 +200,24 @@ su - squash -c 'cd ~/SquashBot && npm run -s reset-link -- friend@example.com'
 ```
 They open the link, choose a new password, and are logged out on every other device.
 
+## Changing the invite code
+```bash
+sed -i 's/^INVITE_CODE=.*/INVITE_CODE=new-code/' /home/squash/SquashBot/.env   # as root
+systemctl restart squash                          # .env is only read at start
+```
+
 ## Later: your own domain
-Buy the domain, add an **A record** pointing at `SERVER_IP`, put the domain in `/etc/caddy/Caddyfile` instead of the
-sslip.io name, `systemctl reload caddy`, and change `SITE_URL` in `.env` (then `systemctl restart squash`).
-Logins are tied to the address, so everyone logs in once more.
+Buy it (e.g. Cloudflare Registrar or Porkbun: at-cost prices, free WHOIS privacy; check the renewal price), then:
+1. DNS: an **A record** for `@` (and `www` if you like) pointing at `SERVER_IP`. On Cloudflare: **DNS only** (grey
+   cloud), not proxied, so Caddy gets its own certificate.
+2. Server (root): put the domain in `/etc/caddy/Caddyfile` instead of the sslip.io name, `systemctl reload caddy`.
+3. Server: change `SITE_URL` in `.env`, then `systemctl restart squash`.
+4. Set up the uptime alert (step 10). Logins are tied to the address, so everyone logs in once more.
+
+## Running the Discord bot too (optional)
+Production runs the website only. To run the bot from the same process: add `DISCORD_TOKEN`, `CLIENT_ID` and
+`GUILD_ID` to the server's `.env`, change `dist/api.js` to `dist/index.js` in `/etc/systemd/system/squash.service`,
+`systemctl daemon-reload && systemctl restart squash`, and stop the bot on your laptop (two bots with one token fight).
 
 ## Useful commands
 | What | Command |
