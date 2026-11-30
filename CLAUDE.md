@@ -170,7 +170,7 @@ FIDE-style Elo: each player has their own K-factor, so changes are not perfectly
   that are no longer finished (`unrateUnfinishedTournaments`) before the full replay.
 - **Web result reporting (W3):** only against players with a web account (they must confirm). Only the opponent confirms/rejects, only the reporter cancels, only while pending. Reports you're not part of give 404. Protected routes use the `requireLogin` onRequest hook, so a logged-out request gets 401 before body validation.
 - `recordMatch` accepts an optional `playedAt` (defaults to now). Used by the seed script, and later by an optional date on `/result`.
-- Website: API in the same process as the bot (one deploy). SQLite WAL mode so reads don't block writes. Tradeoff: if the bot crashes, the site goes down too. Acceptable here.
+- Website: API in the same process as the bot when both run (`dist/index.js`, one deploy); production runs only the website (`dist/api.js`). SQLite WAL mode so reads don't block writes.
 - **Web accounts (W1 done, rest in TODO.md section 4):** email + password (scrypt from `node:crypto`), session token in an httpOnly cookie, invite code required to sign up. A `users` row links to a `players` row, so Discord players and web players share all stats code. Web-reported results wait in `match_reports` until the opponent confirms; confirming calls `recordMatch`, so the rating logic is unchanged.
 - **Groups (decided 2026-11-27):** one rating per player from all matches (like chess); a group's leaderboard is the overall ladder filtered
   to its members (`AND p.id IN (SELECT … group_members …)`). Join by invite link, members only (404 for others), one owner.
@@ -196,13 +196,15 @@ FIDE-style Elo: each player has their own K-factor, so changes are not perfectly
   API extras for the pages: tournament matches expose `pendingReport`, reports carry `tournamentName`, profile matches carry `tournament`.
 - Knockout tournaments work (T1b): seeded by rating, byes, optional 3rd place, bracket view, podium; Discord /undo re-syncs the bracket.
 - Rating rules work: unranked matches/tournaments; ranked tournaments count when they end (`ratingRules.test.ts`).
-- Next feature work: TODO.md section 5: D1 design pass (user has input), then hosting (W5b) and invite friends. Plan in plan mode.
 - Login pages work (W2): sign-up (invite link `/signup?code=...`), login, logout, name in the header.
 - Report results API works (W3): report, confirm/reject/cancel, ratings change only on confirm.
 - Results page works (W4): register a result, confirm/reject/cancel, "Results (n)" badge. The site works end to end locally.
 - Launch prep (2026-11-22): security headers + generic 500s (`server.ts`), privacy page, delete account (anonymise:
   matches stay so nobody else's rating changes), admin-made reset links (`npm run reset-link`). No email sending.
 - Production setup ready (W5a): build, Fastify serves the site, health check, login/sign-up rate limit (10 per 15 min per IP, separate per route), backups, deploy files.
-- **Production layout (Hetzner, Ubuntu 24.04):** user `squash`, code in `/home/squash/SquashBot`, data + backups in `/home/squash/data`,
+- **Live since 2026-11-30 (W5b):** `https://5-222-47-171.sslip.io` (no domain yet; Telenor's Nettvern blocks sslip.io, so a
+  domain is next). **Production runs the website only** (`dist/api.js`, no Discord token on the server; the bot isn't running
+  anywhere). Fresh database. Deploys: `su - squash -c '~/SquashBot/deploy/deploy.sh'` (or `deploy.sh <commit>` to roll back).
+- **Production layout (Hetzner CPX02: 1 GB RAM + 2 GB swap, Helsinki, Ubuntu 24.04):** user `squash`, code in `/home/squash/SquashBot`, data + backups in `/home/squash/data`,
   systemd `squash.service` (only `/home/squash/data` writable), Caddy on 443 → `127.0.0.1:3000` (`trustProxy: true`).
-- Next: W5b, the user sets up the server with `deploy/SERVER_SETUP.md`. Then README. Remaining bot commands `/stats` and `/h2h` come after, as thin wrappers around the services the website builds.
+- Next: a domain, then invite friends; README; CD. TODO.md section 6 (public version) after real use. Remaining bot commands `/stats` and `/h2h` come after, as thin wrappers around the services the website builds.

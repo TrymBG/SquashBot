@@ -69,9 +69,10 @@ Milestones:
 - [x] W4 Frontend: "register result" form, "waiting for your confirmation" list
   - `/results` page; score picked from valid results only (`web/src/scores.ts`); "Results (n)" badge in the header.
     Friends can now use the site end to end on localhost. Next: W5 hosting, so they can use it for real
-- [ ] W5 Hosting on a Hetzner VPS (HTTPS is needed for `Secure` cookies), see "Hosting + README"
+- [x] W5 Hosting on a Hetzner VPS (HTTPS is needed for `Secure` cookies), see "Hosting + README"
   - [x] W5a code: `npm run build`/`start`/`backup`, Fastify serves `web/dist`, `/api/health`, login + sign-up rate limit, `deploy/` files + `SERVER_SETUP.md`
-  - [ ] W5b server: follow `deploy/SERVER_SETUP.md` (user runs it)
+  - [x] W5b server (2026-11-30): Hetzner CPX02 (1 GB + 2 GB swap), Helsinki, Ubuntu 24.04, live at `https://5-222-47-171.sslip.io`.
+    **Website only** (`dist/api.js`, no Discord token on the server), fresh empty database. SERVER_SETUP.md rewritten from the real run
 - [ ] Later: email for "forgot password" (today the admin makes the link, see section 5), claim an existing Discord player for a web account, admin tools, tournaments
 
 ## 5. Before inviting friends: features + design (decided 2026-11-19)
@@ -125,7 +126,7 @@ Each milestone planned in plan mode.
   - privacy page `/privacy` (footer + sign-up link)
   - delete my account (`/account`): account deleted, player anonymised as "Deleted player", hidden from the leaderboard
   - forgot password: `npm run reset-link -- email` prints a one-time link (1 hour), `/reset?token=` page
-- [ ] Before going live: tell the Discord group their names and avatars will be on the website
+- [x] ~~Tell the Discord group their names and avatars will be on the website~~ Not needed: production started with a fresh database (no Discord players)
 - [ ] Invite friends (after W5b hosting)
 
 ## 6. Public version (later: after friends have used it; decided 2026-11-27)
@@ -145,7 +146,7 @@ Goal: a website for anyone, not just the friend group. Groups (above) are step 1
 - [ ] Hook: run `npm run typecheck` after every file edit
 - [x] CI: GitHub Actions (`.github/workflows/ci.yml`) on PRs and main: typecheck, tests, web typecheck/lint, build
 - [x] Branch rule on main: CI check "Typecheck, test, build" required before merging (admin can still bypass)
-- [ ] CD: deploy on merge to main (Action SSHes into the server and runs `deploy/deploy.sh`), after W5b
+- [ ] CD: deploy on merge to main (Action SSHes into the server and runs `deploy/deploy.sh`); the server exists now
 - [x] Permission allowlist in `.claude/settings.json` (`npm test`, `npm run typecheck`, `git status/diff/log`)
 
 ## Bot: fixes and cleanup
@@ -164,14 +165,14 @@ Goal: a website for anyone, not just the friend group. Groups (above) are step 1
 - [x] ~~Listen on `0.0.0.0`~~ Not needed: the app stays on `127.0.0.1:3000`, only Caddy is public and proxies to it
 - [x] `npm audit`: `npm audit fix` updated `undici` 6.29.0 → 6.29.1, 0 vulnerabilities
 - [x] Back up the database file: `npm run backup` (`VACUUM INTO`, keeps 14), nightly via `deploy/squash-backup.timer`
-- [ ] Buy a domain (until then `<ip-with-dashes>.sslip.io`)
-- [ ] Off-server backup copy: enable Hetzner Backups when creating the server (in SERVER_SETUP.md step 2)
-- [ ] Accept Hetzner's data processing agreement (DPA) in the Console (SERVER_SETUP.md step 2)
-- [ ] Uptime alert on `/api/health` (UptimeRobot, SERVER_SETUP.md step 10)
+- [ ] Buy a domain (.com or .org; until then `5-222-47-171.sslip.io`, which **Telenor's Nettvern blocks**: workaround per device = the 1.1.1.1 app)
+- [x] Off-server backup copy: Hetzner Backups enabled; nightly app backup timer runs at 04:00
+- [x] Hetzner's data processing agreement (DPA) accepted
+- [ ] Uptime alert on `/api/health` (UptimeRobot, SERVER_SETUP.md step 10), after the domain
 - [x] Launch checklist (2026-11-23): long-term caching for hashed files (`index.html` re-checked every time), meta description
   for link previews, rollback = `deploy.sh <commit>` (documented in SERVER_SETUP.md)
 - [ ] README: what it does, screenshots, how to run it, design decisions and tradeoffs
-- [ ] Friends are using it while my laptop is off
+- [ ] Friends are using it while my laptop is off (first friend signed up 2026-11-30)
 
 ## Later / ideas
 - [ ] Expire old pending reports (e.g. auto-reject after 7 days) if they pile up
