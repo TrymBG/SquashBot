@@ -173,12 +173,49 @@ This hits anyone whose network runs on Telenor, including some mobile brands, wh
 domain, per device: the free **1.1.1.1** app by Cloudflare (phones), Firefox's DNS over HTTPS, or a hosts file line
 `SERVER_IP SERVER-IP-WITH-DASHES.sslip.io`. **The real fix is your own domain** (see below).
 
-## Later: deploying a new version
-Merge the PR on GitHub, then:
+## Deploying a new version by hand
+Normally CD does this after a merge (see "Automatic deploys (CD)"). By hand:
 ```bash
 ssh root@SERVER_IP
 su - squash -c '~/SquashBot/deploy/deploy.sh'      # quotes: ~ must mean squash's home, not root's
 ```
+
+## Automatic deploys (CD)
+After a PR is merged and CI is green on main, GitHub Actions deploys it: the `deploy` job in `.github/workflows/ci.yml`
+connects over SSH and the server runs `deploy.sh`. Its output and ✅/❌ show up in the Actions tab. Manual deploys and
+rollbacks (below) still work as before.
+
+Least privilege: a key used only for this, which can only log in as `squash` and only run `deploy.sh`
+(a "forced command" in `authorized_keys`: whatever the client asks for, the server runs this command instead). The
+server's host key is pinned, so the key is never sent to another machine. One-time setup:
+
+**laptop** (a separate key without a passphrase, since GitHub must use it unattended):
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/squash_deploy -N "" -C "github-actions-deploy"
+ssh-keyscan -t ed25519 SERVER_IP > ~/squash_known_hosts
+ssh-keygen -lf ~/squash_known_hosts                 # must show the fingerprint from your first login, else stop
+cat ~/.ssh/squash_deploy.pub                        # copy this line for the server
+```
+**root** (one line in squash's `authorized_keys`; replace `ssh-ed25519 AAAA… github-actions-deploy` with that line):
+```bash
+install -d -m 700 -o squash -g squash /home/squash/.ssh
+echo 'command="/home/squash/SquashBot/deploy/deploy.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty ssh-ed25519 AAAA… github-actions-deploy' >> /home/squash/.ssh/authorized_keys
+chown squash:squash /home/squash/.ssh/authorized_keys && chmod 600 /home/squash/.ssh/authorized_keys
+```
+**laptop**, test it (this runs a full deploy, also if you ask for a shell: that's the forced command working):
+```bash
+ssh -T -i ~/.ssh/squash_deploy squash@SERVER_IP      # ends with ==> Deployed
+```
+**GitHub** (laptop, in the repo): an environment `production` with three secrets:
+```bash
+gh api -X PUT repos/TrymBG/SquashBot/environments/production
+gh secret set DEPLOY_HOST --env production --body "SERVER_IP"
+gh secret set DEPLOY_SSH_KEY --env production < ~/.ssh/squash_deploy
+gh secret set DEPLOY_KNOWN_HOSTS --env production < ~/squash_known_hosts
+rm ~/squash_known_hosts                             # it's in GitHub now (the private key stays in ~/.ssh as a backup)
+```
+Turn CD off: delete the `github-actions-deploy` line from `/home/squash/.ssh/authorized_keys` (deploys then fail with
+"Permission denied" until you add it back). A new server IP: update `DEPLOY_HOST` and `DEPLOY_KNOWN_HOSTS`.
 
 ## Something broke after a deploy: roll back
 Go back to the last version that worked (find it with `git log --oneline -5` in `~/SquashBot`, or on GitHub):

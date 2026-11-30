@@ -146,7 +146,7 @@ Goal: a website for anyone, not just the friend group. Groups (above) are step 1
 - [ ] Hook: run `npm run typecheck` after every file edit
 - [x] CI: GitHub Actions (`.github/workflows/ci.yml`) on PRs and main: typecheck, tests, web typecheck/lint, build
 - [x] Branch rule on main: CI check "Typecheck, test, build" required before merging (admin can still bypass)
-- [ ] CD: deploy on merge to main (Action SSHes into the server and runs `deploy/deploy.sh`); the server exists now
+- [ ] CD: deploy on merge to main (code done 2026-11-30: `deploy` job in ci.yml, forced-command deploy key, pinned host key, `production` environment; tick after the first automatic deploy)
 - [x] Permission allowlist in `.claude/settings.json` (`npm test`, `npm run typecheck`, `git status/diff/log`)
 
 ## Bot: fixes and cleanup

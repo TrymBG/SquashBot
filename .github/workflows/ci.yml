@@ -1,5 +1,6 @@
-# CI: on every pull request and every push to main, GitHub runs the same checks we run by hand before a PR.
+# CI/CD: on every pull request and every push to main, GitHub runs the same checks we run by hand before a PR.
 # A red ❌ means something is broken; the branch rule on main blocks merging until it's green ✅.
+# On main, a green run is then deployed to the server (the deploy job at the bottom).
 name: CI
 
 on:
@@ -8,9 +9,11 @@ on:
     branches: [main]
 
 # A new push to the same PR cancels the run that's still going (no point finishing an outdated one).
+# Only for PRs: on main a run may be deploying, and cutting a deploy off halfway could leave the server half-updated.
+# Main runs queue instead (and a newer push replaces one that's still waiting, which is fine: deploy.sh takes the latest main).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
@@ -51,3 +54,41 @@ jobs:
 
       - name: Build (backend + website)
         run: npm run build
+
+  # CD: after the checks pass on main, run deploy/deploy.sh on the server over SSH.
+  # Security (least privilege), see "Automatic deploys (CD)" in deploy/SERVER_SETUP.md:
+  # - A key used only for this, stored as a secret of the "production" environment (only jobs that name the
+  #   environment get it).
+  # - It logs in as the squash user, and the server pins it to one command in authorized_keys: whatever we send, it can
+  #   only run deploy.sh (no shell, no tunnels). If the secret leaked, the worst case is a deploy of our own main.
+  # - The server's host key is pinned (StrictHostKeyChecking=yes), so the key is never sent to an impostor server.
+  deploy:
+    name: Deploy to production
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://5-222-47-171.sslip.io
+    # One deploy at a time; a second one waits instead of interrupting the first.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Set up the SSH key and the pinned host key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # The server's forced command runs deploy.sh: pull, install, test, build, backup, restart, health check.
+      # Its output shows up here, and its exit code decides ✅ or ❌.
+      - name: Deploy (runs deploy.sh on the server)
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: ssh -T -i ~/.ssh/deploy -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes "squash@$DEPLOY_HOST"

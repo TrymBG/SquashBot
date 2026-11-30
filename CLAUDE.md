@@ -30,8 +30,9 @@ It is a learning and portfolio project: I must be able to explain every part in 
 - Production: `npm run build` (backend `tsc -p tsconfig.build.json` → `dist/`, plus `web/dist`), `npm start` (bot + API + website from `dist/`),
   `npm run start:api` (website only, no Discord), `npm run backup` (snapshot into `BACKUP_DIR`, keeps 14), `npm run reset-link -- <email>` (one-time password link). Server: `deploy/deploy.sh` (or `deploy.sh <commit>` to roll back), setup in `deploy/SERVER_SETUP.md`
 - `DATABASE_PATH=seed.db npm run dev`: run the bot on the fake data
-- CI: `.github/workflows/ci.yml` runs the same checks on every PR and push to main (job "Typecheck, test, build"); keep it in sync
-  when a check command changes. CD (auto-deploy) comes after the server exists
+- CI/CD: `.github/workflows/ci.yml` runs the same checks on every PR and push to main (job "Typecheck, test, build"); keep it in sync
+  when a check command changes. On main, a green run is deployed (job "Deploy to production": SSH as `squash` with a key that
+  can only run `deploy.sh`, pinned host key, secrets in the GitHub environment `production`). Setup in SERVER_SETUP.md
 
 ## Tech stack
 - TypeScript on Node.js 24 LTS, ES modules, run with `tsx`
