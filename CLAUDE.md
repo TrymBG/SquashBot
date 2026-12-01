@@ -208,4 +208,4 @@ FIDE-style Elo: each player has their own K-factor, so changes are not perfectly
   anywhere). Fresh database. Deploys: `su - squash -c '~/SquashBot/deploy/deploy.sh'` (or `deploy.sh <commit>` to roll back).
 - **Production layout (Hetzner CPX02: 1 GB RAM + 2 GB swap, Helsinki, Ubuntu 24.04):** user `squash`, code in `/home/squash/SquashBot`, data + backups in `/home/squash/data`,
   systemd `squash.service` (only `/home/squash/data` writable), Caddy on 443 → `127.0.0.1:3000` (`trustProxy: true`).
-- Next: a domain, then invite friends; README; CD. TODO.md section 6 (public version) after real use. Remaining bot commands `/stats` and `/h2h` come after, as thin wrappers around the services the website builds.
+- Next: a domain, then invite friends; README.md (draft; screenshots in docs/screenshots, taken from seed data, never real users). TODO.md section 6 (public version) after real use. Remaining bot commands `/stats` and `/h2h` come after, as thin wrappers around the services the website builds.

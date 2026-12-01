@@ -146,7 +146,7 @@ Goal: a website for anyone, not just the friend group. Groups (above) are step 1
 - [ ] Hook: run `npm run typecheck` after every file edit
 - [x] CI: GitHub Actions (`.github/workflows/ci.yml`) on PRs and main: typecheck, tests, web typecheck/lint, build
 - [x] Branch rule on main: CI check "Typecheck, test, build" required before merging (admin can still bypass)
-- [ ] CD: deploy on merge to main (code done 2026-11-30: `deploy` job in ci.yml, forced-command deploy key, pinned host key, `production` environment; tick after the first automatic deploy)
+- [x] CD: deploy on merge to main (2026-11-30: `deploy` job in ci.yml, forced-command deploy key, pinned host key, `production` environment; first automatic deploy with #34)
 - [x] Permission allowlist in `.claude/settings.json` (`npm test`, `npm run typecheck`, `git status/diff/log`)
 
 ## Bot: fixes and cleanup
@@ -171,7 +171,7 @@ Goal: a website for anyone, not just the friend group. Groups (above) are step 1
 - [ ] Uptime alert on `/api/health` (UptimeRobot, SERVER_SETUP.md step 10), after the domain
 - [x] Launch checklist (2026-11-23): long-term caching for hashed files (`index.html` re-checked every time), meta description
   for link previews, rollback = `deploy.sh <commit>` (documented in SERVER_SETUP.md)
-- [ ] README: what it does, screenshots, how to run it, design decisions and tradeoffs
+- [ ] README: what it does, screenshots, how to run it, design decisions and tradeoffs (draft 2026-12-01; the user rewrites the decisions in their own words, then tick)
 - [ ] Friends are using it while my laptop is off (first friend signed up 2026-11-30)
 
 ## Later / ideas
